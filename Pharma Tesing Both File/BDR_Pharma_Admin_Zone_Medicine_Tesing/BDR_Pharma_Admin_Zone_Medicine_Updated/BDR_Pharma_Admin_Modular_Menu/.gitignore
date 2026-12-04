@@ -1,1 +1,8 @@
 node_modules
+
+# Local secrets and tool caches
+.env
+.env.*
+!.env.example
+deno.lock
+supabase/.temp/

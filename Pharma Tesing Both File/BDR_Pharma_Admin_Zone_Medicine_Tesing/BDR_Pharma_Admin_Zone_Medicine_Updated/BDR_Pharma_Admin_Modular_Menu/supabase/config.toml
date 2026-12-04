@@ -1,2 +1,7 @@
 [functions.create-zone]
 verify_jwt = false
+
+# Mobile app chatbot. The app uses a publishable (non-JWT) key, so the gateway cannot verify it;
+# the function verifies the caller (id + mobile against users/doctors) itself.
+[functions.chat-assistant]
+verify_jwt = false

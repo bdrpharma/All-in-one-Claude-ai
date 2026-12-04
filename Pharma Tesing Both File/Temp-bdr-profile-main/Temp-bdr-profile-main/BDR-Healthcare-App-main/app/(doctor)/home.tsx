@@ -22,6 +22,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Screen from '../../src/components/Screen';
 import Header from '../../src/components/Header';
 import Loading from '../../src/components/Loading';
+import ChatFab from '../../src/components/ChatFab';
 
 import { colors } from '../../src/constants/colors';
 import { useAuthContext } from '../../src/context/AuthContext';
@@ -187,6 +188,7 @@ export default function DoctorHomeScreen() {
             </Text>
           </TouchableOpacity>
         </View>
+        <ChatFab />
       </Screen>
     );
   }
@@ -341,6 +343,7 @@ export default function DoctorHomeScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+      <ChatFab />
     </Screen>
   );
 }

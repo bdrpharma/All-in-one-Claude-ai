@@ -5,6 +5,7 @@ import { Ionicons } from '@expo/vector-icons';
 import Screen from '../../src/components/Screen';
 import Header from '../../src/components/Header';
 import Loading from '../../src/components/Loading';
+import ChatFab from '../../src/components/ChatFab';
 import { colors } from '../../src/constants/colors';
 import { useAuthContext } from '../../src/context/AuthContext';
 import { getUserProfileById } from '../../src/services/userService';
@@ -161,6 +162,7 @@ export default function UserHomeScreen() {
           </TouchableOpacity>
         </View>
       </ScrollView>
+      <ChatFab />
     </Screen>
   );
 }
