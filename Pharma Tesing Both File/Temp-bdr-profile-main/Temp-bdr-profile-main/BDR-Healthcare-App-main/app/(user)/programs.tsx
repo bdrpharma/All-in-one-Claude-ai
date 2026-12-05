@@ -1,89 +1,67 @@
-import React, { useEffect, useState } from 'react';
-import { View, FlatList, StyleSheet, RefreshControl, Text, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, FlatList, StyleSheet, RefreshControl, Text } from 'react-native';
 import { useRouter } from 'expo-router';
 import Screen from '../../src/components/Screen';
 import Header from '../../src/components/Header';
-import ProgramCard from '../../src/components/ProgramCard';
 import Loading from '../../src/components/Loading';
-import { supabase } from '../../src/lib/supabase';
+import { Card, Chips, EmptyState, MetaLine, PillButton, Thumb, dateRange, titleCase } from '../../src/components/ui';
+import { colors } from '../../src/constants/colors';
+import { fetchPrograms, type ProgramItem } from '../../src/services/contentService';
 
 export default function ProgramsScreen() {
   const router = useRouter();
-  const [programs, setPrograms] = useState<any[]>([]);
+  const [programs, setPrograms] = useState<ProgramItem[]>([]);
+  const [type, setType] = useState('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
 
-  const fetchPrograms = async () => {
+  const load = useCallback(async () => {
+    setError('');
     try {
-      if (!supabase) return;
-      const { data, error } = await supabase
-        .from('programs')
-        .select('*')
-        .order('id', { ascending: true });
-
-      if (error) throw error;
-
-      // Supabase columns la ProgramCard props nusar map karne
-     const formatted = (data || []).map((p: any) => ({
-  ...p,
-  id: p.id,
-  title: p.title || 'Program',
-  description: p.short_description || p.description || '',
-  category: p.program_type || p.category || 'General Care',
-
-  // Supabase banner image
-  image:
-    p.banner_image_url ||
-    p.image_url ||
-    p.image ||
-    'https://placehold.co/300x150?text=Program',
-}));
-
-      setPrograms(formatted);
+      setPrograms(await fetchPrograms());
     } catch (err) {
       console.error('Error fetching programs:', err);
+      setError('Could not load programs. Pull down to retry.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    fetchPrograms();
   }, []);
+  useEffect(() => { load(); }, [load]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchPrograms();
-  };
+  const chips = useMemo(() => {
+    const types = [...new Set(programs.map((p) => titleCase(p.type)).filter(Boolean))].sort();
+    return [{ key: 'all', label: 'All' }, ...types.map((t) => ({ key: t, label: t }))];
+  }, [programs]);
+  const shown = programs.filter((p) => type === 'all' || titleCase(p.type) === type);
+  const open = (p: ProgramItem) => router.push({ pathname: '/(user)/program-details', params: { id: String(p.id) } });
 
   if (loading) return <Loading />;
 
   return (
     <Screen>
-      <Header title="Patient Programs" back />
+      <Header title="Programs & Activities" />
+      {chips.length > 1 ? <View style={styles.chips}><Chips items={chips} value={type} onChange={setType} /></View> : null}
       <FlatList
-        data={programs}
-        keyExtractor={(item) => item.id.toString()}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        data={shown}
+        keyExtractor={(item) => String(item.id)}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
         contentContainerStyle={styles.list}
-        ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.empty}>No programs available</Text>
-          </View>
-        }
+        ListEmptyComponent={<EmptyState icon="calendar-outline" title={error || 'No programs right now'} message={error ? undefined : 'New health programs will appear here.'} />}
         renderItem={({ item }) => (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => {
-              router.push({
-                pathname: '/(user)/program-details',
-                params: { id: item.id },
-              });
-            }}
-          >
-            <ProgramCard item={item} />
-          </TouchableOpacity>
+          <Card style={styles.card} onPress={() => open(item)} testID="program-card">
+            <Thumb uri={item.image} icon="fitness-outline" size={92} />
+            <View style={styles.body}>
+              <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
+              {item.type ? <Text style={styles.type}>{titleCase(item.type)}</Text> : null}
+              {dateRange(item.startDate, item.endDate) ? <MetaLine icon="calendar-outline" text={dateRange(item.startDate, item.endDate)} /> : null}
+              {item.zone ? <MetaLine icon="location-outline" text={item.zone} /> : null}
+              <View style={{ marginTop: 8 }}>
+                <PillButton title={item.registrationOpen ? 'Join Now' : 'View Details'} onPress={() => open(item)} />
+              </View>
+            </View>
+          </Card>
         )}
       />
     </Screen>
@@ -91,7 +69,10 @@ export default function ProgramsScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: { padding: 16, paddingBottom: 90 },
-  emptyContainer: { alignItems: 'center', marginTop: 40 },
-  empty: { color: '#9ca3af', fontSize: 15 },
+  chips: { paddingHorizontal: 16, paddingTop: 12 },
+  list: { padding: 16, paddingBottom: 90, gap: 12 },
+  card: { flexDirection: 'row', padding: 10 },
+  body: { flex: 1, marginLeft: 12 },
+  title: { fontSize: 15, fontWeight: '800', color: colors.text },
+  type: { fontSize: 12, color: colors.primary, fontWeight: '700', marginTop: 2 },
 });

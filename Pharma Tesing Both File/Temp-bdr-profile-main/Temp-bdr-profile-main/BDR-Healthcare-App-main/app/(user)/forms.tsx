@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { View, Text, FlatList, StyleSheet, RefreshControl, Pressable } from 'react-native';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { Ionicons } from '@expo/vector-icons';
 import Screen from '../../src/components/Screen';
 import Header from '../../src/components/Header';
 import Loading from '../../src/components/Loading';
 import CustomButton from '../../src/components/CustomButton';
+import { Badge, Card, Chips, EmptyState, IconTile, MetaLine, PillButton, formatDate } from '../../src/components/ui';
 import { colors } from '../../src/constants/colors';
 import { useAuthContext } from '../../src/context/AuthContext';
 import {
@@ -40,6 +40,7 @@ export default function UserFormsScreen() {
   const { userProfile, profileLoaded } = useAuthContext();
 
   const [tab, setTab] = useState<Tab>(params.tab === 'applications' ? 'applications' : 'forms');
+  const [formType, setFormType] = useState('all');
   const [forms, setForms] = useState<FormDefinition[]>([]);
   const [submissions, setSubmissions] = useState<MySubmission[]>([]);
   const [loading, setLoading] = useState(true);
@@ -78,10 +79,14 @@ export default function UserFormsScreen() {
 
   if (loading) return <Loading />;
 
+  const types = [...new Set(forms.map((f) => f.form_type || '').filter(Boolean))].sort();
+  const typeChips = [{ key: 'all', label: 'All' }, ...types.map((t) => ({ key: t, label: t }))];
+  const shownForms = forms.filter((f) => formType === 'all' || f.form_type === formType);
+
   const tabs = (
     <View style={styles.tabs}>
       {([['forms', `Forms (${forms.length})`], ['applications', `My Applications (${submissions.length})`]] as [Tab, string][]).map(([key, label]) => (
-        <Pressable key={key} onPress={() => setTab(key)} style={[styles.tab, tab === key && styles.tabActive]}>
+        <Pressable key={key} onPress={() => setTab(key)} style={[styles.tab, tab === key && styles.tabActive]} testID={`tab-${key}`}>
           <Text style={[styles.tabText, tab === key && styles.tabTextActive]}>{label}</Text>
         </Pressable>
       ))}
@@ -97,34 +102,37 @@ export default function UserFormsScreen() {
 
   return (
     <Screen>
-      <Header title={tab === 'forms' ? 'Forms' : 'My Applications'} back />
+      <Header title={tab === 'forms' ? 'Forms & Surveys' : 'My Applications'} />
       {tabs}
-
       {tab === 'forms' ? (
         <FlatList
-          data={forms}
+          data={shownForms}
           keyExtractor={(item) => String(item.id)}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
           contentContainerStyle={styles.list}
-          ListHeaderComponent={errorView}
-          ListEmptyComponent={!error ? <Text style={styles.empty}>No forms are available right now.</Text> : null}
-          renderItem={({ item }) => (
-            <Pressable
-              style={styles.card}
-              onPress={() => router.push({ pathname: '/(user)/form-fill', params: { formId: String(item.id) } })}
-            >
-              <View style={styles.cardHeader}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.title}>{item.title}</Text>
-                  {item.form_type ? <Text style={styles.desc}>{item.form_type}</Text> : null}
-                  <Text style={styles.date}>
-                    {item.fields.length} field{item.fields.length === 1 ? '' : 's'}
+          ListHeaderComponent={
+            <>
+              {errorView}
+              {typeChips.length > 2 ? <View style={{ marginBottom: 12 }}><Chips items={typeChips} value={formType} onChange={setFormType} /></View> : null}
+            </>
+          }
+          ListEmptyComponent={!error ? <EmptyState icon="document-text-outline" title="No forms right now" message="Forms and surveys from BDR will appear here." /> : null}
+          renderItem={({ item, index }) => {
+            const tone = TONES[index % TONES.length];
+            const open = () => router.push({ pathname: '/(user)/form-fill', params: { formId: String(item.id) } });
+            return (
+              <Card style={styles.formCard} onPress={open} testID="form-card">
+                <IconTile name={tone.icon} color={tone.color} bg={tone.bg} size={46} />
+                <View style={{ flex: 1, marginHorizontal: 12 }}>
+                  <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
+                  <Text style={styles.desc}>
+                    {[item.form_type, `${item.fields.length} question${item.fields.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}
                   </Text>
                 </View>
-                <Ionicons name="chevron-forward" size={20} color={colors.muted} />
-              </View>
-            </Pressable>
-          )}
+                <PillButton title="Fill Now" onPress={open} />
+              </Card>
+            );
+          }}
         />
       ) : (
         <FlatList
@@ -135,38 +143,26 @@ export default function UserFormsScreen() {
           ListHeaderComponent={errorView}
           ListEmptyComponent={
             !error ? (
-              <Text style={styles.empty}>
-                {userProfile?.id ? 'No applications submitted yet.' : 'Sign in to see your applications.'}
-              </Text>
+              <EmptyState
+                icon="folder-open-outline"
+                title={userProfile?.id ? 'No applications yet' : 'Sign in to see your applications'}
+                message={userProfile?.id ? 'Forms and program registrations you submit will appear here with their status.' : undefined}
+              />
             ) : null
           }
           renderItem={({ item }) => {
             const status = String(item.status || 'pending').toLowerCase();
             const st = STATUS_STYLE[status] || STATUS_STYLE.pending;
             return (
-              <View style={styles.card}>
+              <Card style={styles.appCard} testID="application-card">
                 <View style={styles.cardHeader}>
                   <Text style={[styles.title, { flex: 1 }]}>{item.form_title}</Text>
-                  <View style={[styles.badge, { backgroundColor: st.bg }]}>
-                    <Text style={[styles.badgeText, { color: st.fg }]}>
-                      {status.charAt(0).toUpperCase() + status.slice(1)}
-                    </Text>
-                  </View>
+                  <Badge text={status.charAt(0).toUpperCase() + status.slice(1)} color={st.fg} bg={st.bg} />
                 </View>
-
-                {previewData(item.submission_data) ? (
-                  <Text style={styles.desc}>{previewData(item.submission_data)}</Text>
-                ) : null}
-
-                {item.remarks ? (
-                  <Text style={styles.detailsText}>Remarks: {item.remarks}</Text>
-                ) : null}
-
-                <Text style={styles.date}>
-                  Submitted on:{' '}
-                  {item.created_at ? new Date(item.created_at).toLocaleDateString() : 'Recent'}
-                </Text>
-              </View>
+                {previewData(item.submission_data) ? <Text style={styles.desc}>{previewData(item.submission_data)}</Text> : null}
+                {item.remarks ? <Text style={styles.remarks}>Remarks: {item.remarks}</Text> : null}
+                <MetaLine icon="calendar-outline" text={`Submitted on ${item.created_at ? formatDate(item.created_at) : 'recently'}`} />
+              </Card>
             );
           }}
         />
@@ -175,34 +171,26 @@ export default function UserFormsScreen() {
   );
 }
 
+const TONES: { icon: any; color: string; bg: string }[] = [
+  { icon: 'clipboard-outline', color: colors.danger, bg: colors.dangerSoft },
+  { icon: 'people-outline', color: colors.purple, bg: colors.purpleSoft },
+  { icon: 'medkit-outline', color: colors.green, bg: colors.greenLight },
+  { icon: 'document-text-outline', color: colors.primary, bg: colors.primarySoft },
+];
+
 const styles = StyleSheet.create({
-  list: { padding: 16, paddingBottom: 90 },
-  tabs: { flexDirection: 'row', marginHorizontal: 16, marginTop: 12, backgroundColor: '#EEF2F7', borderRadius: 10, padding: 4 },
-  tab: { flex: 1, paddingVertical: 8, borderRadius: 8, alignItems: 'center' },
+  list: { padding: 16, paddingBottom: 90, gap: 10 },
+  tabs: { flexDirection: 'row', marginHorizontal: 16, marginTop: 12, backgroundColor: '#E8EEF5', borderRadius: 12, padding: 4 },
+  tab: { flex: 1, paddingVertical: 9, borderRadius: 9, alignItems: 'center' },
   tabActive: { backgroundColor: '#ffffff' },
-  tabText: { fontSize: 13, fontWeight: '600', color: colors.muted },
+  tabText: { fontSize: 13, fontWeight: '700', color: colors.muted },
   tabTextActive: { color: colors.primary },
-  card: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 16,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    gap: 8,
-  },
-  title: { fontSize: 16, fontWeight: '700', color: '#111827' },
-  badge: { paddingHorizontal: 10, paddingVertical: 4, borderRadius: 12 },
-  badgeText: { fontSize: 12, fontWeight: 'bold' },
-  desc: { fontSize: 13, color: '#4b5563', marginTop: 6 },
-  detailsText: { fontSize: 13, color: '#6b7280', marginTop: 4 },
-  date: { fontSize: 12, color: '#9ca3af', marginTop: 10 },
-  empty: { textAlign: 'center', marginTop: 40, color: '#9ca3af' },
-  errorBox: { backgroundColor: '#FDECEC', borderRadius: 10, padding: 12, marginBottom: 12 },
+  formCard: { flexDirection: 'row', alignItems: 'center', padding: 12 },
+  appCard: { padding: 14 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 },
+  title: { fontSize: 15, fontWeight: '800', color: colors.text },
+  desc: { fontSize: 12, color: colors.muted, marginTop: 4 },
+  remarks: { fontSize: 13, color: colors.text, marginTop: 6, backgroundColor: '#F5F8FC', borderRadius: 8, padding: 8 },
+  errorBox: { backgroundColor: colors.dangerSoft, borderRadius: 10, padding: 12, marginBottom: 12 },
   errorText: { color: colors.danger, fontWeight: '600' },
 });

@@ -1,91 +1,62 @@
-
-import React, { useEffect, useState } from 'react';
-import {
-  FlatList,
-  StyleSheet,
-  RefreshControl,
-  Text,
-} from 'react-native';
-
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, FlatList, StyleSheet, RefreshControl, Text } from 'react-native';
+import { useRouter } from 'expo-router';
 import Screen from '../../src/components/Screen';
 import Header from '../../src/components/Header';
-import BlogCard from '../../src/components/BlogCard';
 import Loading from '../../src/components/Loading';
-import { supabase } from '../../src/lib/supabase';
+import { Card, Chips, EmptyState, MetaLine, Thumb, formatDate, readTime } from '../../src/components/ui';
+import { colors } from '../../src/constants/colors';
+import { fetchBlogs, type BlogItem } from '../../src/services/contentService';
 
 export default function BlogsScreen() {
-  const [blogs, setBlogs] = useState<any[]>([]);
+  const router = useRouter();
+  const [blogs, setBlogs] = useState<BlogItem[]>([]);
+  const [category, setCategory] = useState('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
 
-  const fetchBlogs = async () => {
+  const load = useCallback(async () => {
+    setError('');
     try {
-      if (!supabase) return;
-
-      const { data, error } = await supabase
-        .from('blogs')
-        .select('*')
-        .order('id', { ascending: false });
-
-      if (error) throw error;
-
-      console.log('Blogs Data:', data);
-      console.log(
-        'First Blog Image URL:',
-        data?.[0]?.featured_image_url
-      );
-
-      setBlogs(data || []);
+      setBlogs(await fetchBlogs());
     } catch (err) {
       console.error('Error fetching blogs:', err);
+      setError('Could not load articles. Pull down to retry.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    fetchBlogs();
   }, []);
+  useEffect(() => { load(); }, [load]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchBlogs();
-  };
+  const chips = useMemo(() => {
+    const cats = [...new Set(blogs.map((b) => b.category).filter(Boolean))].sort();
+    return [{ key: 'all', label: 'All' }, ...cats.map((c) => ({ key: c, label: c }))];
+  }, [blogs]);
+  const shown = blogs.filter((b) => category === 'all' || b.category === category);
 
   if (loading) return <Loading />;
 
   return (
     <Screen>
-      <Header title="Health Articles" back />
-
+      <Header title="Health Blogs" />
+      {chips.length > 1 ? <View style={styles.chips}><Chips items={chips} value={category} onChange={setCategory} /></View> : null}
       <FlatList
-        data={blogs}
-        keyExtractor={(item) => item.id.toString()}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-          />
-        }
+        data={shown}
+        keyExtractor={(item) => String(item.id)}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
         contentContainerStyle={styles.list}
-        ListEmptyComponent={
-          <Text style={styles.empty}>
-            No articles available.
-          </Text>
-        }
+        ListEmptyComponent={<EmptyState icon="newspaper-outline" title={error || 'No articles yet'} message={error ? undefined : 'Health articles will appear here.'} />}
         renderItem={({ item }) => (
-          <BlogCard
-            title={item.title || 'Health Tip'}
-            image={
-              item.featured_image_url ||
-              item.image_url ||
-              item.image ||
-              'https://placehold.co/300x150?text=Blog'
-            }
-            mins={item.read_time || item.mins || '3 min'}
-            category={item.target_audience || item.category || 'Health'}
-          />
+          <Card style={styles.card} onPress={() => router.push({ pathname: '/(user)/blog-details', params: { id: String(item.id) } })} testID="blog-card">
+            <Thumb uri={item.image} icon="newspaper-outline" size={88} />
+            <View style={styles.body}>
+              {item.category ? <Text style={styles.cat}>{item.category}</Text> : null}
+              <Text style={styles.title} numberOfLines={2}>{item.title}</Text>
+              <MetaLine icon="time-outline" text={[readTime(item.content), formatDate(item.date)].filter(Boolean).join(' · ')} />
+            </View>
+          </Card>
         )}
       />
     </Screen>
@@ -93,13 +64,10 @@ export default function BlogsScreen() {
 }
 
 const styles = StyleSheet.create({
-  list: {
-    padding: 16,
-    paddingBottom: 90,
-  },
-  empty: {
-    textAlign: 'center',
-    marginTop: 40,
-    color: '#9ca3af',
-  },
+  chips: { paddingHorizontal: 16, paddingTop: 12 },
+  list: { padding: 16, paddingBottom: 90, gap: 12 },
+  card: { flexDirection: 'row', padding: 10, alignItems: 'center' },
+  body: { flex: 1, marginLeft: 12 },
+  cat: { fontSize: 11, color: colors.primary, fontWeight: '800', textTransform: 'uppercase' },
+  title: { fontSize: 15, fontWeight: '800', color: colors.text, marginTop: 2 },
 });

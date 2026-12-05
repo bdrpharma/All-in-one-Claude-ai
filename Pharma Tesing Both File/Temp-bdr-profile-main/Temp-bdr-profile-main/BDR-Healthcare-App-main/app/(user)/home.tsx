@@ -1,14 +1,16 @@
 import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, RefreshControl } from 'react-native';
+import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
 import Screen from '../../src/components/Screen';
-import Header from '../../src/components/Header';
 import Loading from '../../src/components/Loading';
 import ChatFab from '../../src/components/ChatFab';
+import { Card, IconTile, MetaLine, PillButton, SearchBar, SectionTitle, Thumb, dateRange } from '../../src/components/ui';
 import { colors } from '../../src/constants/colors';
 import { useAuthContext } from '../../src/context/AuthContext';
 import { getUserProfileById } from '../../src/services/userService';
+import { fetchPrograms, type ProgramItem } from '../../src/services/contentService';
 
 export default function UserHomeScreen() {
   const router = useRouter();
@@ -56,6 +58,13 @@ export default function UserHomeScreen() {
     fetchUserData();
   }, [profileLoaded, userProfile?.id]);
 
+  const [featured, setFeatured] = useState<ProgramItem | null>(null);
+  useEffect(() => {
+    fetchPrograms()
+      .then((rows) => setFeatured(rows.find((p) => p.registrationOpen) || rows[0] || null))
+      .catch((err) => console.error('Featured program error:', err));
+  }, []);
+
   const onRefresh = () => {
     setRefreshing(true);
     fetchUserData();
@@ -63,204 +72,121 @@ export default function UserHomeScreen() {
 
   if (loading) return <Loading />;
 
+  const fullName = profile?.name || userProfile?.name || 'User';
+  const firstName = String(fullName).trim().split(/\s+/)[0];
+  const initials = String(fullName).trim().split(/\s+/).map((w: string) => w[0]).slice(0, 2).join('').toUpperCase();
+  const place = [profile?.address, profile?.pin_code].filter(Boolean).join(' (') + (profile?.address && profile?.pin_code ? ')' : '');
+
   return (
     <Screen>
-      <Header
-        title="BDR Healthcare"
-        right={
-          <TouchableOpacity onPress={() => router.push('/(user)/notifications')}>
-            <Ionicons name="notifications-outline" size={24} color={colors.primary} />
-          </TouchableOpacity>
-        }
-      />
       <ScrollView
         contentContainerStyle={styles.container}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
       >
-        <View style={styles.contentWrapper}>
-          {/* Welcome User Card */}
-          <View style={styles.welcomeBanner}>
-            <View style={styles.welcomeInfo}>
-              <Text style={styles.welcomeSubtitle}>Welcome Back,</Text>
-              <Text style={styles.userName}>
-                {profile?.name || userProfile?.name || 'User'}
-              </Text>
-              <Text style={styles.userPhone}>
-                {profile?.mobile || profile?.email || ''}
-              </Text>
-            </View>
-            <View style={styles.avatarCircle}>
-              <Ionicons name="person" size={26} color={colors.primary} />
-            </View>
+        {/* Greeting */}
+        <View style={styles.topRow}>
+          <Pressable style={styles.avatar} onPress={() => router.push('/(user)/profile')} accessibilityLabel="My profile">
+            <Text style={styles.avatarText}>{initials || 'U'}</Text>
+          </Pressable>
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.hello} numberOfLines={1} testID="home-greeting">Hello, {firstName} 👋</Text>
+            {place ? (
+              <View style={styles.placeRow}>
+                <Ionicons name="location-outline" size={13} color={colors.muted} />
+                <Text style={styles.place} numberOfLines={1}>{place}</Text>
+              </View>
+            ) : null}
           </View>
-
-          {/* Quick Services Grid */}
-          <Text style={styles.sectionTitle}>Quick Services</Text>
-          <View style={styles.grid}>
-            <TouchableOpacity
-              style={styles.card}
-              activeOpacity={0.8}
-              onPress={() => router.push('/(user)/programs')}
-            >
-              <View style={styles.iconCircle}>
-                <Ionicons name="fitness-outline" size={28} color={colors.primary} />
-              </View>
-              <Text style={styles.cardTitle}>Programs</Text>
-              <Text style={styles.cardDesc}>Patient care plans</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.card}
-              activeOpacity={0.8}
-              onPress={() => router.push('/(user)/medicines')}
-            >
-              <View style={styles.iconCircle}>
-                <Ionicons name="medkit-outline" size={28} color={colors.primary} />
-              </View>
-              <Text style={styles.cardTitle}>Medicines</Text>
-              <Text style={styles.cardDesc}>Search catalog</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.card}
-              activeOpacity={0.8}
-              onPress={() => router.push('/(user)/store-finder')}
-            >
-              <View style={styles.iconCircle}>
-                <Ionicons name="location-outline" size={28} color={colors.primary} />
-              </View>
-              <Text style={styles.cardTitle}>Store Finder</Text>
-              <Text style={styles.cardDesc}>Locate pharmacies</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.card}
-              activeOpacity={0.8}
-              onPress={() => router.push('/(user)/forms')}
-            >
-              <View style={styles.iconCircle}>
-                <Ionicons name="document-text-outline" size={28} color={colors.primary} />
-              </View>
-              <Text style={styles.cardTitle}>My Forms</Text>
-              <Text style={styles.cardDesc}>Track applications</Text>
-            </TouchableOpacity>
-          </View>
-
-          {/* Health Articles Banner */}
-          <TouchableOpacity
-            style={styles.bannerCard}
-            activeOpacity={0.85}
-            onPress={() => router.push('/(user)/blogs')}
-          >
-            <View style={{ flex: 1 }}>
-              <Text style={styles.bannerTitle}>Health Articles & Tips</Text>
-              <Text style={styles.bannerSubtitle}>Read verified medical updates</Text>
-            </View>
-            <View style={styles.arrowCircle}>
-              <Ionicons name="arrow-forward" size={20} color={colors.primary} />
-            </View>
-          </TouchableOpacity>
+          <Pressable style={styles.bell} onPress={() => router.push('/(user)/notifications')} accessibilityLabel="Notifications" testID="home-bell">
+            <Ionicons name="notifications-outline" size={22} color={colors.text} />
+          </Pressable>
         </View>
+
+        <SearchBar placeholder="Search for medicines..." onPress={() => router.push('/(user)/medicines')} testID="home-search" />
+
+        {/* Hero */}
+        <LinearGradient colors={[colors.primary, '#2F8BEA']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.heroTitle}>Your Health{'\n'}Our Priority</Text>
+            <Text style={styles.heroSub}>Better Health. Brighter Tomorrow.</Text>
+          </View>
+          <View style={styles.heroIcon}>
+            <Ionicons name="heart-circle" size={50} color="#fff" />
+          </View>
+        </LinearGradient>
+
+        {/* Quick services */}
+        <SectionTitle title="Quick Services" />
+        <View style={styles.grid}>
+          {SERVICES.map((sv) => (
+            <Pressable key={sv.label} style={({ pressed }) => [styles.service, pressed && { opacity: 0.8 }]} onPress={() => router.push(sv.path as any)} testID={`service-${sv.label}`}>
+              <IconTile name={sv.icon} color={sv.color} bg={sv.bg} size={50} iconSize={24} />
+              <Text style={styles.serviceLabel}>{sv.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        {/* Featured program (live data) */}
+        {featured ? (
+          <>
+            <SectionTitle title="Featured Program" action="View all" onAction={() => router.push('/(user)/programs')} />
+            <Card onPress={() => router.push({ pathname: '/(user)/program-details', params: { id: String(featured.id) } })} style={styles.featured} testID="featured-program">
+              <Thumb uri={featured.image} icon="fitness-outline" size={76} />
+              <View style={{ flex: 1, marginLeft: 12 }}>
+                <Text style={styles.featuredTitle} numberOfLines={2}>{featured.title}</Text>
+                {dateRange(featured.startDate, featured.endDate) ? <MetaLine icon="calendar-outline" text={dateRange(featured.startDate, featured.endDate)} /> : null}
+                {featured.zone ? <MetaLine icon="location-outline" text={featured.zone} /> : null}
+                <View style={{ marginTop: 8 }}>
+                  <PillButton title={featured.registrationOpen ? 'Join Now' : 'View'} onPress={() => router.push({ pathname: '/(user)/program-details', params: { id: String(featured.id) } })} />
+                </View>
+              </View>
+            </Card>
+          </>
+        ) : null}
+
+        {/* Health articles */}
+        <Pressable style={styles.blogBanner} onPress={() => router.push('/(user)/blogs')}>
+          <IconTile name="newspaper-outline" color={colors.green} bg="#fff" size={44} />
+          <View style={{ flex: 1, marginLeft: 12 }}>
+            <Text style={styles.blogTitle}>Health Articles & Tips</Text>
+            <Text style={styles.blogSub}>Read verified health updates</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={20} color={colors.green} />
+        </Pressable>
       </ScrollView>
       <ChatFab />
     </Screen>
   );
 }
 
+const SERVICES: { label: string; icon: any; color: string; bg: string; path: string }[] = [
+  { label: 'Medicines', icon: 'medkit-outline', color: colors.green, bg: colors.greenLight, path: '/(user)/medicines' },
+  { label: 'Nearby Stores', icon: 'location-outline', color: colors.primary, bg: colors.primarySoft, path: '/(user)/store-finder' },
+  { label: 'Programs', icon: 'calendar-outline', color: colors.purple, bg: colors.purpleSoft, path: '/(user)/programs' },
+  { label: 'Blogs', icon: 'book-outline', color: colors.pink, bg: colors.pinkSoft, path: '/(user)/blogs' },
+  { label: 'Forms', icon: 'document-text-outline', color: colors.orange, bg: colors.orangeSoft, path: '/(user)/forms' },
+  { label: 'Support', icon: 'headset-outline', color: colors.teal, bg: colors.tealSoft, path: '/support/support' },
+];
+
 const styles = StyleSheet.create({
-  container: {
-    paddingVertical: 16,
-    paddingHorizontal: 12,
-    alignItems: 'center',
-    paddingBottom: 90,
-  },
-  contentWrapper: {
-    width: '100%',
-    maxWidth: 480, // Web browser var mobile app layout locked thevnyasathi
-  },
-  welcomeBanner: {
-    backgroundColor: '#ffffff',
-    borderRadius: 16,
-    padding: 20,
-    marginBottom: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    borderWidth: 1,
-    borderColor: '#e5e7eb',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 8,
-  },
-  welcomeInfo: { flex: 1 },
-  welcomeSubtitle: { fontSize: 13, color: '#6b7280', fontWeight: '500' },
-  userName: { fontSize: 22, fontWeight: 'bold', color: '#111827', marginTop: 2 },
-  userPhone: { fontSize: 13, color: '#9ca3af', marginTop: 4 },
-  avatarCircle: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#eff6ff',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  sectionTitle: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 14,
-    marginLeft: 4,
-  },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-  card: {
-    width: '48%',
-    backgroundColor: '#ffffff',
-    paddingVertical: 22,
-    paddingHorizontal: 14,
-    borderRadius: 16,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#f1f5f9',
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 6,
-  },
-  iconCircle: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#f0fdf4',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 8,
-  },
-  cardTitle: { fontSize: 15, fontWeight: '700', color: '#111827' },
-  cardDesc: { fontSize: 12, color: '#64748b', textAlign: 'center', marginTop: 4 },
-  bannerCard: {
-    marginTop: 20,
-    backgroundColor: colors.primary,
-    borderRadius: 16,
-    padding: 20,
-    flexDirection: 'row',
-    alignItems: 'center',
-    elevation: 3,
-  },
-  bannerTitle: { color: '#ffffff', fontSize: 16, fontWeight: 'bold' },
-  bannerSubtitle: { color: '#e0f2fe', fontSize: 13, marginTop: 4 },
-  arrowCircle: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: '#ffffff',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 12,
-  },
+  container: { padding: 16, paddingBottom: 96 },
+  topRow: { flexDirection: 'row', alignItems: 'center', marginBottom: 14 },
+  avatar: { width: 46, height: 46, borderRadius: 23, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: '#fff', fontWeight: '900', fontSize: 16 },
+  hello: { fontSize: 18, fontWeight: '900', color: colors.text },
+  placeRow: { flexDirection: 'row', alignItems: 'center', gap: 3, marginTop: 2 },
+  place: { fontSize: 12, color: colors.muted, flexShrink: 1 },
+  bell: { width: 42, height: 42, borderRadius: 21, backgroundColor: '#fff', borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' },
+  hero: { flexDirection: 'row', alignItems: 'center', borderRadius: 18, padding: 18, marginTop: 14, minHeight: 120 },
+  heroTitle: { color: '#fff', fontSize: 20, fontWeight: '900', lineHeight: 26 },
+  heroSub: { color: '#DCEBFF', fontSize: 12, marginTop: 8 },
+  heroIcon: { width: 76, height: 76, borderRadius: 38, backgroundColor: 'rgba(255,255,255,0.18)', alignItems: 'center', justifyContent: 'center' },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
+  service: { width: '31.5%', backgroundColor: '#fff', borderRadius: 16, paddingVertical: 14, alignItems: 'center', borderWidth: 1, borderColor: '#EEF2F7' },
+  serviceLabel: { fontSize: 12, fontWeight: '700', color: colors.text, marginTop: 8, textAlign: 'center' },
+  featured: { flexDirection: 'row', alignItems: 'center' },
+  featuredTitle: { fontSize: 15, fontWeight: '800', color: colors.text },
+  blogBanner: { flexDirection: 'row', alignItems: 'center', backgroundColor: colors.greenLight, borderRadius: 16, padding: 14, marginTop: 18 },
+  blogTitle: { fontSize: 15, fontWeight: '800', color: colors.text },
+  blogSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
 });

@@ -13,8 +13,17 @@ import Header from '../../src/components/Header';
 import Loading from '../../src/components/Loading';
 import { colors } from '../../src/constants/colors';
 import { supabase } from '../../src/lib/supabase';
+import { useRouter } from 'expo-router';
+import { useAuthContext } from '../../src/context/AuthContext';
 
 export default function DoctorNotificationsScreen() {
+  const router = useRouter();
+  const { doctorId, userProfile, profileLoaded } = useAuthContext();
+  // (user)/notifications and (doctor)/notifications share the web URL /notifications;
+  // on a page refresh hand a logged-in user over to the user screen.
+  useEffect(() => {
+    if (profileLoaded && !doctorId && userProfile?.id) router.replace('/(user)/notifications');
+  }, [profileLoaded, doctorId, userProfile?.id]);
   const [notifications, setNotifications] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);

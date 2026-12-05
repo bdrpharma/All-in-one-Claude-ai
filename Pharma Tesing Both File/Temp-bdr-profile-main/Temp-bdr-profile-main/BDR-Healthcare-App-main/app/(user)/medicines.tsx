@@ -1,115 +1,81 @@
-import React, { useEffect, useState } from 'react';
-import { View, FlatList, StyleSheet, RefreshControl, Text, TouchableOpacity } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { View, FlatList, StyleSheet, RefreshControl, Text } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Screen from '../../src/components/Screen';
 import Header from '../../src/components/Header';
-import CustomInput from '../../src/components/CustomInput';
-import MedicineCard from '../../src/components/MedicineCard';
 import Loading from '../../src/components/Loading';
-import { supabase } from '../../src/lib/supabase';
+import { Card, Chips, EmptyState, SearchBar, Thumb } from '../../src/components/ui';
+import { colors } from '../../src/constants/colors';
+import { fetchMedicines, type MedicineItem } from '../../src/services/contentService';
 
 export default function MedicinesScreen() {
   const router = useRouter();
-  const [medicines, setMedicines] = useState<any[]>([]);
-  const [filteredMedicines, setFilteredMedicines] = useState<any[]>([]);
+  const [medicines, setMedicines] = useState<MedicineItem[]>([]);
   const [search, setSearch] = useState('');
+  const [category, setCategory] = useState('all');
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState('');
 
-  const fetchMedicines = async () => {
+  const load = useCallback(async () => {
+    setError('');
     try {
-      if (!supabase) return;
-
-      const { data, error } = await supabase
-        .from('medicines')
-        .select('*');
-
-      console.log('LIVE DATA MEDICINES:', data);
-
-      if (error) {
-        console.error('Supabase medicines error:', error);
-      }
-
-      // Supabase columns la Card props nusar map karne
-      const formatted = (data || []).map((m: any) => ({
-        ...m,
-        id: m.id,
-        name: m.medicine_name || m.name || 'Medicine',
-        composition: m.composition || '',
-        manufacturer: m.company_name || m.manufacturer || 'BDR Pharmaceuticals',
-        dosage: m.dosage || 'Prescription Drug',
-        description: m.description || '',
-      }));
-
-      setMedicines(formatted);
-      setFilteredMedicines(formatted);
+      setMedicines(await fetchMedicines());
     } catch (err) {
       console.error('Error fetching medicines:', err);
+      setError('Could not load medicines. Pull down to retry.');
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    fetchMedicines();
   }, []);
 
-  const handleSearch = (text: string) => {
-    setSearch(text);
-    if (!text.trim()) {
-      setFilteredMedicines(medicines);
-    } else {
-      const q = text.toLowerCase();
-      const filtered = medicines.filter(
-        (m) =>
-          (m.name || '').toLowerCase().includes(q) ||
-          (m.composition || '').toLowerCase().includes(q) ||
-          (m.manufacturer || '').toLowerCase().includes(q)
-      );
-      setFilteredMedicines(filtered);
-    }
-  };
+  useEffect(() => { load(); }, [load]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchMedicines();
-  };
+  // Category chips come from the real catalogue.
+  const chips = useMemo(() => {
+    const cats = [...new Set(medicines.map((m) => m.category).filter(Boolean))].sort();
+    return [{ key: 'all', label: 'All' }, ...cats.map((c) => ({ key: c, label: c }))];
+  }, [medicines]);
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return medicines.filter((m) =>
+      (category === 'all' || m.category === category) &&
+      (!q || [m.name, m.composition, m.company, m.category].some((v) => v.toLowerCase().includes(q)))
+    );
+  }, [medicines, search, category]);
 
   if (loading) return <Loading />;
 
   return (
     <Screen>
-      <Header title="Medicines" back />
-      <View style={styles.searchContainer}>
-        <CustomInput
-          placeholder="Search by name or composition..."
-          value={search}
-          onChangeText={handleSearch}
-        />
+      <Header title="Medicines" />
+      <View style={styles.top}>
+        <SearchBar placeholder="Search medicine name..." value={search} onChangeText={setSearch} testID="medicine-search" />
+        {chips.length > 1 ? <View style={{ marginTop: 10 }}><Chips items={chips} value={category} onChange={setCategory} /></View> : null}
       </View>
       <FlatList
-        data={filteredMedicines}
-        keyExtractor={(item) => (item.id ? item.id.toString() : Math.random().toString())}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}
+        data={filtered}
+        keyExtractor={(item) => String(item.id)}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
         contentContainerStyle={styles.list}
         ListEmptyComponent={
-          <View style={styles.emptyContainer}>
-            <Text style={styles.empty}>No medicines found.</Text>
-          </View>
+          <EmptyState icon="medkit-outline" title={error || (search ? 'No matching medicines' : 'No medicines yet')} message={error ? undefined : search ? 'Try a different name or composition.' : 'The catalogue will appear here once medicines are added.'} />
         }
         renderItem={({ item }) => (
-          <TouchableOpacity
-            activeOpacity={0.8}
-            onPress={() => {
-              router.push({
-                pathname: '/(user)/medicine-details',
-                params: { id: item.id },
-              });
-            }}
-          >
-            <MedicineCard item={item} />
-          </TouchableOpacity>
+          <Card style={styles.row} onPress={() => router.push({ pathname: '/(user)/medicine-details', params: { id: String(item.id) } })} testID="medicine-row">
+            <Thumb uri={item.image} icon="medkit-outline" size={60} />
+            <View style={styles.body}>
+              <Text style={styles.name} numberOfLines={1}>{item.name}</Text>
+              {item.composition || item.strength ? (
+                <Text style={styles.sub} numberOfLines={1}>{[item.composition, item.strength].filter(Boolean).join(' · ')}</Text>
+              ) : null}
+              {item.company ? <Text style={styles.company} numberOfLines={1}>{item.company}</Text> : null}
+            </View>
+            <Ionicons name="chevron-forward" size={18} color="#A7B4C2" />
+          </Card>
         )}
       />
     </Screen>
@@ -117,8 +83,11 @@ export default function MedicinesScreen() {
 }
 
 const styles = StyleSheet.create({
-  searchContainer: { paddingHorizontal: 16, paddingTop: 10 },
-  list: { padding: 16, paddingBottom: 90 },
-  emptyContainer: { alignItems: 'center', marginTop: 50 },
-  empty: { textAlign: 'center', color: '#6b7280', fontSize: 16 },
+  top: { paddingHorizontal: 16, paddingTop: 12, paddingBottom: 4 },
+  list: { padding: 16, paddingBottom: 90, gap: 10 },
+  row: { flexDirection: 'row', alignItems: 'center', padding: 10 },
+  body: { flex: 1, paddingHorizontal: 12 },
+  name: { fontSize: 15, fontWeight: '800', color: colors.text },
+  sub: { fontSize: 12, color: colors.muted, marginTop: 3 },
+  company: { fontSize: 12, color: colors.primary, marginTop: 3, fontWeight: '600' },
 });

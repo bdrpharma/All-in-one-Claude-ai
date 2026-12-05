@@ -336,7 +336,8 @@ export default function ChatbotScreen() {
   if (!resolving && !who) {
     return (
       <Screen>
-        <Header title="Support Assistant" back />
+        <Header title="BDR Assistant"
+        subtitle="AI help for the app" back />
         <View style={styles.center}>
           <Ionicons name="lock-closed-outline" size={48} color={colors.primary} />
           <Text style={styles.centerText}>{t.loginNeeded}</Text>
@@ -353,7 +354,8 @@ export default function ChatbotScreen() {
   return (
     <Screen>
       <Header
-        title="Support Assistant"
+        title="BDR Assistant"
+        subtitle="AI help for the app"
         back
         right={
           <TouchableOpacity

@@ -6,7 +6,7 @@ import Header from '../../src/components/Header';
 import CustomButton from '../../src/components/CustomButton';
 import Loading from '../../src/components/Loading';
 import DynamicField from '../../src/components/DynamicField';
-import { colors } from '../../src/constants/colors';
+import { colors, shadow } from '../../src/constants/colors';
 import { useAuthContext } from '../../src/context/AuthContext';
 import {
   buildSubmissionData,
@@ -108,7 +108,7 @@ export default function FormFillScreen() {
 
   return (
     <Screen>
-      <Header title={form?.title || 'Form'} back />
+      <Header title="Fill Form" />
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         {loadError ? (
           <View style={styles.card}>
@@ -165,13 +165,14 @@ const styles = StyleSheet.create({
   container: { padding: 16, paddingBottom: 100 },
   card: {
     backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 20,
+    borderRadius: 16,
+    padding: 18,
     borderWidth: 1,
-    borderColor: '#e5e7eb',
+    borderColor: '#EEF2F7',
+    ...shadow,
   },
-  heading: { fontSize: 18, fontWeight: 'bold', color: '#111827' },
-  subheading: { fontSize: 13, color: '#6b7280', marginTop: 2, marginBottom: 16 },
+  heading: { fontSize: 20, fontWeight: '900', color: colors.text },
+  subheading: { fontSize: 13, color: colors.muted, marginTop: 4, marginBottom: 16 },
   empty: { color: '#9ca3af', textAlign: 'center', marginVertical: 20 },
   submitBtn: { marginTop: 8 },
   banner: { borderRadius: 10, padding: 12, marginBottom: 12 },

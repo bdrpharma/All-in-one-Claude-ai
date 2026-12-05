@@ -1,21 +1,13 @@
-
 import React, { useState, useEffect } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  Alert,
-  ScrollView,
-} from 'react-native';
-
+import { View, Text, StyleSheet, Alert, ScrollView, Pressable } from 'react-native';
 import { useRouter } from 'expo-router';
-
 import Screen from '../../src/components/Screen';
 import Header from '../../src/components/Header';
 import CustomInput from '../../src/components/CustomInput';
 import CustomButton from '../../src/components/CustomButton';
 import Loading from '../../src/components/Loading';
-
+import { Card, ListRow } from '../../src/components/ui';
+import { colors } from '../../src/constants/colors';
 import { useAuthContext } from '../../src/context/AuthContext';
 import { getUserProfileById, updateUserProfile } from '../../src/services/userService';
 
@@ -29,6 +21,7 @@ export default function UserProfileScreen() {
   const [address, setAddress] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
 
   // Load ONLY the logged-in user's row (id saved at login + matching mobile).
   useEffect(() => {
@@ -93,7 +86,8 @@ export default function UserProfileScreen() {
         email: updated.email ?? null,
       });
 
-      Alert.alert('Success', 'Profile updated in Supabase!');
+      setEditing(false);
+      Alert.alert('Success', 'Profile updated successfully!');
     } catch (err: any) {
       Alert.alert(
         'Error',
@@ -110,94 +104,83 @@ export default function UserProfileScreen() {
     router.replace('/(auth)/login');
   };
 
-  if (loading || saving) {
+  if (loading) {
     return <Loading />;
   }
+
+  const fullName = name || profile?.name || 'User';
+  const initials = String(fullName).trim().split(/\s+/).map((w: string) => w[0]).slice(0, 2).join('').toUpperCase();
 
   return (
     <Screen>
       <Header title="My Profile" />
+      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+        <Card style={styles.headerCard}>
+          <View style={styles.avatar}>
+            <Text style={styles.avatarText}>{initials || 'U'}</Text>
+          </View>
+          <View style={{ flex: 1, marginLeft: 14 }}>
+            <Text style={styles.userName} numberOfLines={1}>{fullName}</Text>
+            {profile?.email ? <Text style={styles.userSub} numberOfLines={1}>{profile.email}</Text> : null}
+            <Text style={styles.userSub}>{profile?.mobile || userProfile?.mobile || ''}</Text>
+          </View>
+          <Pressable style={styles.editBtn} onPress={() => setEditing(!editing)} testID="profile-edit">
+            <Text style={styles.editText}>{editing ? 'Close' : 'Edit'}</Text>
+          </Pressable>
+        </Card>
 
-      <ScrollView contentContainerStyle={styles.container}>
-        <View style={styles.headerCard}>
-          <Text style={styles.userName}>
-            {name || 'Patient User'}
-          </Text>
+        {editing ? (
+          <Card style={styles.formCard}>
+            <Text style={styles.formTitle}>Personal Information</Text>
+            <CustomInput label="Full Name" icon="person-outline" value={name} onChangeText={setName} placeholder="Enter your name" />
+            <CustomInput label="Email Address" icon="mail-outline" value={email} onChangeText={setEmail} placeholder="Enter email" keyboardType="email-address" autoCapitalize="none" />
+            <CustomInput label="Residential Address" icon="location-outline" value={address} onChangeText={setAddress} placeholder="Enter full address" />
+            <CustomButton title="Save Profile" onPress={handleSave} loading={saving} />
+          </Card>
+        ) : null}
 
-          <Text style={styles.userPhone}>
-            {profile?.mobile || userProfile?.mobile || ''}
-          </Text>
-        </View>
-
-        <CustomInput
-          label="Full Name"
-          value={name}
-          onChangeText={setName}
-          placeholder="Enter your name"
-        />
-
-        <CustomInput
-          label="Email Address"
-          value={email}
-          onChangeText={setEmail}
-          placeholder="Enter email"
-        />
-
-        <CustomInput
-          label="Residential Address"
-          value={address}
-          onChangeText={setAddress}
-          placeholder="Enter full address"
-        />
-
-        <CustomButton
-          title="Save Profile"
-          onPress={handleSave}
-          style={styles.saveBtn}
-        />
-
-        <CustomButton
-          title="Sign Out"
-          onPress={handleLogout}
-          style={styles.logoutBtn}
-        />
+        <Card style={styles.menu}>
+          <ListRow icon="person-outline" title="Personal Information" subtitle="Name, email and mobile" onPress={() => setEditing(true)} />
+          <View style={styles.sep} />
+          <ListRow
+            icon="location-outline"
+            title="Address & Location"
+            subtitle={[profile?.address, profile?.pin_code].filter(Boolean).join(', ') || 'Add your address'}
+            color={colors.green}
+            bg={colors.greenLight}
+            onPress={() => setEditing(true)}
+          />
+          <View style={styles.sep} />
+          <ListRow
+            icon="document-text-outline"
+            title="My Registrations"
+            subtitle="Forms and program applications"
+            color={colors.orange}
+            bg={colors.orangeSoft}
+            onPress={() => router.push({ pathname: '/(user)/forms', params: { tab: 'applications' } })}
+            testID="profile-registrations"
+          />
+          <View style={styles.sep} />
+          <ListRow icon="headset-outline" title="Help & Support" subtitle="FAQs, assistant and contact" color={colors.teal} bg={colors.tealSoft} onPress={() => router.push('/support/support')} />
+          <View style={styles.sep} />
+          <ListRow icon="log-out-outline" title="Logout" danger onPress={handleLogout} testID="profile-logout" />
+        </Card>
       </ScrollView>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    paddingBottom: 90,
-  },
-
-  headerCard: {
-    backgroundColor: '#f3f4f6',
-    padding: 20,
-    borderRadius: 12,
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-
-  userName: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#111827',
-  },
-
-  userPhone: {
-    fontSize: 14,
-    color: '#6b7280',
-    marginTop: 4,
-  },
-
-  saveBtn: {
-    marginTop: 20,
-  },
-
-  logoutBtn: {
-    marginTop: 12,
-    backgroundColor: '#ef4444',
-  },
+  container: { padding: 16, paddingBottom: 96 },
+  headerCard: { flexDirection: 'row', alignItems: 'center', padding: 16 },
+  avatar: { width: 60, height: 60, borderRadius: 30, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
+  avatarText: { color: '#fff', fontSize: 20, fontWeight: '900' },
+  userName: { fontSize: 18, fontWeight: '900', color: colors.text },
+  userSub: { fontSize: 13, color: colors.muted, marginTop: 2 },
+  editBtn: { backgroundColor: colors.primarySoft, paddingHorizontal: 14, paddingVertical: 7, borderRadius: 10 },
+  editText: { color: colors.primary, fontWeight: '800', fontSize: 13 },
+  formCard: { marginTop: 14, padding: 16 },
+  formTitle: { fontSize: 16, fontWeight: '800', color: colors.text, marginBottom: 12 },
+  menu: { marginTop: 14, padding: 0, overflow: 'hidden' },
+  sep: { height: 1, backgroundColor: '#EEF2F7', marginLeft: 66 },
 });
