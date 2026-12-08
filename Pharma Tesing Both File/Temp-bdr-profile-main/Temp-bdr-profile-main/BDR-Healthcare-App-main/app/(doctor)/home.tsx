@@ -1,142 +1,91 @@
-
-import React, {
-  useCallback,
-  useEffect,
-  useState,
-} from 'react';
-
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  TouchableOpacity,
-  RefreshControl,
-  Alert,
-} from 'react-native';
-
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { View, Text, StyleSheet, ScrollView, Pressable, RefreshControl, Image } from 'react-native';
 import { useRouter } from 'expo-router';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import Screen from '@/src/components/Screen';
+import Loading from '@/src/components/Loading';
+import ChatFab from '@/src/components/ChatFab';
+import { colors, shadow } from '@/src/constants/colors';
+import { useAuthContext } from '@/src/context/AuthContext';
+import { supabase } from '@/src/lib/supabase';
+import { signedStorageUrl } from '@/src/services/storageService';
+import { fetchDoctorUpdates, fetchZoneName, DoctorUpdate } from '@/src/services/doctorContentService';
 
-import { Ionicons } from '@expo/vector-icons';
+// Doctor Home – approved doctor dashboard (reference screen 8).
 
-import Screen from '../../src/components/Screen';
-import Header from '../../src/components/Header';
-import Loading from '../../src/components/Loading';
-import ChatFab from '../../src/components/ChatFab';
+type IconName = React.ComponentProps<typeof Ionicons>['name'];
 
-import { colors } from '../../src/constants/colors';
-import { useAuthContext } from '../../src/context/AuthContext';
-import { supabase } from '../../src/lib/supabase';
+const QUICK: { key: string; label: string; icon: IconName; color: string; bg: string; path: string }[] = [
+  { key: 'guidelines', label: 'Guidelines', icon: 'clipboard-outline', color: colors.primary, bg: '#EEF5FF', path: '/(doctor)/guidelines' },
+  { key: 'learning', label: 'Learning Centre', icon: 'school-outline', color: colors.green, bg: '#ECF9F1', path: '/(doctor)/resources' },
+  { key: 'resources', label: 'Medical Resources', icon: 'medkit-outline', color: colors.purple, bg: '#F4F0FF', path: '/(user)/medicines' },
+  { key: 'programs', label: 'CMS Program', icon: 'layers-outline', color: colors.orange, bg: '#FFF5EA', path: '/(doctor)/cms-programs' },
+];
+
+const UPDATE_STYLE: Record<DoctorUpdate['kind'], { icon: IconName; color: string; bg: string; path: string }> = {
+  guideline: { icon: 'document-text', color: colors.orange, bg: colors.orangeSoft, path: '/(doctor)/guidelines' },
+  resource: { icon: 'easel', color: colors.teal, bg: colors.tealSoft, path: '/(doctor)/resources' },
+  notification: { icon: 'notifications', color: colors.primary, bg: colors.primarySoft, path: '/(doctor)/notifications' },
+};
+
+const titleCase = (v: string) => v.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
+function displayName(raw?: string | null) {
+  const n = titleCase(String(raw || '').replace(/^\s*dr\.?\s*/i, '').trim());
+  return n ? `Dr. ${n}` : 'Doctor';
+}
 
 export default function DoctorHomeScreen() {
   const router = useRouter();
-
-  // The logged-in doctor is ONLY the id saved at login (persisted across
-  // refresh). A doctorId in the URL is ignored, so editing the URL can never
-  // open another doctor's account.
-  const { doctorId: savedDoctorId, profileLoaded, userProfile } =
-    useAuthContext();
-  const doctorId = savedDoctorId || undefined;
+  // The logged-in doctor is ONLY the id saved at login (persisted across refresh);
+  // a doctorId in the URL is ignored, so editing the URL can never open another account.
+  const { doctorId, profileLoaded, userProfile, setDoctorId } = useAuthContext();
 
   const [doctor, setDoctor] = useState<any>(null);
+  const [zone, setZone] = useState('');
+  const [photo, setPhoto] = useState<string | null>(null);
+  const [updates, setUpdates] = useState<DoctorUpdate[]>([]);
+  const [newCount, setNewCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // Set once we send a non-approved doctor to the review screen, so clearing the
+  // saved login does not re-run this check and redirect a second time.
+  const leaving = useRef(false);
 
-  const fetchDoctorData = useCallback(async () => {
+  const load = useCallback(async () => {
+    if (!profileLoaded || leaving.current) return; // wait until the saved login is restored
+    if (!doctorId) {
+      // (user)/home and (doctor)/home share the web URL /home: hand off to whoever is logged in.
+      router.replace(userProfile?.id ? '/(user)/home' : '/(auth)/login');
+      return;
+    }
     try {
-      if (!supabase) {
-        console.error(
-          'Supabase client is not initialized.'
-        );
-        setDoctor(null);
+      setFailed(false);
+      const { data, error } = await supabase.from('doctors').select('*').eq('id', Number(doctorId)).maybeSingle();
+      if (error) throw error;
+      const status = String(data?.status ?? '').trim().toLowerCase();
+      if (!data || (status !== 'approved' && status !== 'verified')) {
+        // Only approved doctors may use the dashboard; everyone else sees the review status.
+        leaving.current = true;
+        if (data?.mobile) router.replace({ pathname: '/(auth)/pending-review', params: { phone: String(data.mobile), name: data.name || '' } });
+        else router.replace('/(auth)/login');
+        setDoctorId(null);
         return;
       }
-
-      if (!profileLoaded) return; // wait until the saved login is restored
-
-      if (!doctorId) {
-        setDoctor(null);
-        // (user)/home and (doctor)/home share the web URL /home; on a page refresh hand off
-        // to the screen of whoever is actually logged in instead of logging them out.
-        router.replace(userProfile?.id ? '/(user)/home' : '/(auth)/login');
-        return;
-      }
-
-      const numericDoctorId = Number(doctorId);
-
-      if (!Number.isFinite(numericDoctorId)) {
-        console.error('Invalid Doctor ID:', doctorId);
-        setDoctor(null);
-        return;
-      }
-
-      const { data, error } = await supabase
-        .from('doctors')
-        .select('*')
-        .eq('id', numericDoctorId)
-        .maybeSingle();
-
-      if (error) {
-        console.error(
-          'Error fetching doctor from Supabase:',
-          error.message
-        );
-
-        setDoctor(null);
-        return;
-      }
-
-      if (!data) {
-        console.log('No matching doctor record found.');
-        setDoctor(null);
-        return;
-      }
-
-      console.log('Doctor data:', data);
-      console.log('Doctor ID:', data.id);
-      console.log('Doctor status:', data.status);
-
-      const status = String(data.status ?? '')
-        .trim()
-        .toLowerCase();
-
-      // Only verified or approved doctors
-      if (
-        status !== 'verified' &&
-        status !== 'approved'
-      ) {
-        setDoctor(null);
-
-        if (status === 'pending') {
-          Alert.alert(
-            'Verification Pending',
-            'Your doctor account is still waiting for admin verification.'
-          );
-        } else if (status === 'rejected') {
-          Alert.alert(
-            'Application Rejected',
-            'Your doctor application has been rejected. Please contact support.'
-          );
-        } else {
-          Alert.alert(
-            'Account Not Verified',
-            `Your current account status is: ${
-              status || 'unknown'
-            }. Please contact support.`
-          );
-        }
-
-        return;
-      }
-
       setDoctor(data);
-    } catch (error) {
-      console.error(
-        'Doctor data fetch failed:',
-        error
-      );
-
-      setDoctor(null);
+      const [z, p, u] = await Promise.all([
+        fetchZoneName(data.zone_id).catch(() => ''),
+        signedStorageUrl(data.profile_photo_url).catch(() => null),
+        fetchDoctorUpdates(4).catch(() => ({ updates: [], newNotifications: 0 })),
+      ]);
+      setZone(z);
+      setPhoto(p);
+      setUpdates(u.updates);
+      setNewCount(u.newNotifications);
+    } catch (e) {
+      console.error('Doctor home load failed:', e);
+      setFailed(true);
     } finally {
       setLoading(false);
       setRefreshing(false);
@@ -145,328 +94,161 @@ export default function DoctorHomeScreen() {
 
   useEffect(() => {
     setDoctor(null); // never keep a previous account's data on screen
-    fetchDoctorData();
-  }, [fetchDoctorData]);
+    load();
+  }, [load]);
 
-  const onRefresh = () => {
-    setRefreshing(true);
-    fetchDoctorData();
-  };
+  const go = (path: string) => router.push(path as any);
 
-  if (loading) {
-    return <Loading />;
-  }
+  if (loading && !failed) return <Loading />;
 
   if (!doctor) {
     return (
       <Screen>
-        <Header title="Doctor Portal" />
-
-        <View style={styles.messageContainer}>
-          <Ionicons
-            name="person-circle-outline"
-            size={64}
-            color={colors.primary}
-          />
-
-          <Text style={styles.messageTitle}>
-            Doctor Account Not Available
-          </Text>
-
-          <Text style={styles.messageText}>
-            We could not load a verified doctor account.
-            Please check your verification status and try again.
-          </Text>
-
-          <TouchableOpacity
-            style={styles.retryButton}
-            onPress={onRefresh}
-            disabled={refreshing}
-          >
-            <Text style={styles.retryButtonText}>
-              {refreshing ? 'Loading...' : 'Try Again'}
-            </Text>
-          </TouchableOpacity>
+        <View style={s.fail}>
+          <Ionicons name="cloud-offline-outline" size={56} color={colors.primary} />
+          <Text style={s.failTitle}>Unable to load your dashboard</Text>
+          <Text style={s.failText}>Please check your internet connection and try again.</Text>
+          <Pressable style={s.retry} onPress={() => { setLoading(true); load(); }}>
+            <Text style={s.retryText}>Try Again</Text>
+          </Pressable>
         </View>
-        <ChatFab />
       </Screen>
     );
   }
 
+  const specialization = String(doctor.specialization || doctor.speciality || '').trim();
+  const meta = [specialization && specialization.length > 2 ? titleCase(specialization) : '', zone ? `${zone} Zone` : ''].filter(Boolean);
+
   return (
     <Screen>
-      <Header
-        title="Doctor Portal"
-        right={
-          <TouchableOpacity
-            onPress={() =>
-              router.push('/(doctor)/notifications')
-            }
-          >
-            <Ionicons
-              name="notifications-outline"
-              size={24}
-              color={colors.primary}
-            />
-          </TouchableOpacity>
-        }
-      />
+      {/* Top bar: logo, notifications bell with count, profile photo */}
+      <View style={s.top}>
+        <Image source={require('../../assets/images/logo.png')} style={s.logo} resizeMode="contain" />
+        <View style={s.topRight}>
+          <Pressable onPress={() => go('/(doctor)/notifications')} style={s.bell} hitSlop={8} testID="doctor-bell" accessibilityLabel="Notifications">
+            <Ionicons name="notifications-outline" size={25} color={colors.text} />
+            {newCount > 0 ? (
+              <View style={s.bellBadge}><Text style={s.bellBadgeText}>{newCount > 9 ? '9+' : newCount}</Text></View>
+            ) : null}
+          </Pressable>
+          <Pressable onPress={() => go('/(doctor)/profile')} testID="doctor-avatar" accessibilityLabel="My profile">
+            {/* initial shows until (or instead of) the private photo loading */}
+            <View style={[s.avatar, s.avatarFallback]}>
+              <Text style={s.avatarText}>{displayName(doctor.name).replace('Dr. ', '').charAt(0)}</Text>
+              {photo ? <Image source={{ uri: photo }} style={s.avatarImg} /> : null}
+            </View>
+          </Pressable>
+        </View>
+      </View>
 
       <ScrollView
-        contentContainerStyle={styles.container}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-          />
-        }
+        contentContainerStyle={s.content}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); load(); }} />}
       >
-        <View style={styles.profileCard}>
-          <Text style={styles.badge}>
-            VERIFIED CLINICIAN
-          </Text>
+        <Text style={s.hello} testID="doctor-hello">Hello {displayName(doctor.name)}</Text>
+        {meta.length ? <Text style={s.meta}>{meta.join('  |  ')}</Text> : null}
 
-          <Text style={styles.docName}>
-            {doctor.name
-              ? doctor.name.toLowerCase().startsWith('dr.')
-                ? doctor.name
-                : `Dr. ${doctor.name}`
-              : 'Doctor Console'}
-          </Text>
+        {/* Banner */}
+        <LinearGradient colors={['#0B6BD3', '#1E88E5']} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={s.banner}>
+          <View style={{ flex: 1 }}>
+            <Text style={s.bannerTitle}>Latest Clinical Guidelines</Text>
+            <Text style={s.bannerText}>Stay updated with the latest medical guidelines</Text>
+            <Pressable style={s.bannerBtn} onPress={() => go('/(doctor)/guidelines')} testID="doctor-banner-view">
+              <Text style={s.bannerBtnText}>View Now</Text>
+              <Ionicons name="arrow-forward" size={14} color={colors.primary} />
+            </Pressable>
+          </View>
+          <View style={s.bannerArt}>
+            <MaterialCommunityIcons name="stethoscope" size={64} color="rgba(255,255,255,0.92)" />
+          </View>
+        </LinearGradient>
 
-          <Text style={styles.docSpeciality}>
-            {doctor.speciality ||
-              doctor.specialization ||
-              'Healthcare Specialist'}
-          </Text>
-
-          <Text style={styles.docHospital}>
-            {doctor.hospital ||
-              doctor.hospital_name ||
-              doctor.clinic_name ||
-              doctor.address ||
-              ''}
-          </Text>
+        {/* Quick access */}
+        <Text style={s.section}>Quick Access</Text>
+        <View style={s.grid}>
+          {QUICK.map((q) => (
+            <Pressable key={q.key} style={({ pressed }) => [s.tile, { backgroundColor: q.bg }, pressed && { opacity: 0.85 }]} onPress={() => go(q.path)} testID={`quick-${q.key}`}>
+              <View style={[s.tileIcon, { backgroundColor: q.color }]}>
+                <Ionicons name={q.icon} size={20} color="#fff" />
+              </View>
+              <Text style={s.tileText}>{q.label}</Text>
+            </Pressable>
+          ))}
         </View>
 
-        <Text style={styles.sectionTitle}>
-          Clinical Resources
-        </Text>
-
-        <View style={styles.grid}>
-          <TouchableOpacity
-            style={styles.card}
-            activeOpacity={0.8}
-            onPress={() =>
-              router.push('/(doctor)/guidelines')
-            }
-          >
-            <Ionicons
-              name="journal-outline"
-              size={32}
-              color={colors.primary}
-            />
-
-            <Text style={styles.cardTitle}>
-              Guidelines
-            </Text>
-
-            <Text style={styles.cardDesc}>
-              Clinical Protocols
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.card}
-            activeOpacity={0.8}
-            onPress={() =>
-              router.push('/(doctor)/resources')
-            }
-          >
-            <Ionicons
-              name="library-outline"
-              size={32}
-              color={colors.primary}
-            />
-
-            <Text style={styles.cardTitle}>
-              Learning
-            </Text>
-
-            <Text style={styles.cardDesc}>
-              Medical Research
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.card}
-            activeOpacity={0.8}
-            onPress={() =>
-              router.push('/(user)/medicines')
-            }
-          >
-            <Ionicons
-              name="medkit-outline"
-              size={32}
-              color={colors.primary}
-            />
-
-            <Text style={styles.cardTitle}>
-              Medicines
-            </Text>
-
-            <Text style={styles.cardDesc}>
-              Prescription Directory
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.card}
-            activeOpacity={0.8}
-            onPress={() =>
-              router.push('/(doctor)/profile')
-            }
-          >
-            <Ionicons
-              name="person-outline"
-              size={32}
-              color={colors.primary}
-            />
-
-            <Text style={styles.cardTitle}>
-              My Profile
-            </Text>
-
-            <Text style={styles.cardDesc}>
-              Credentials & Account
-            </Text>
-          </TouchableOpacity>
+        {/* Latest updates */}
+        <View style={s.sectionRow}>
+          <Text style={[s.section, { marginTop: 0, marginBottom: 0 }]}>Latest Updates</Text>
+          <Pressable onPress={() => go('/(doctor)/notifications')} hitSlop={8} testID="doctor-see-all">
+            <Text style={s.seeAll}>See All</Text>
+          </Pressable>
         </View>
+        {updates.length ? (
+          updates.map((u) => {
+            const st = UPDATE_STYLE[u.kind];
+            return (
+              <Pressable key={u.key} style={({ pressed }) => [s.update, { borderLeftColor: st.color }, pressed && { opacity: 0.85 }]} onPress={() => go(st.path)} testID={`update-${u.key}`}>
+                <View style={[s.updateIcon, { backgroundColor: st.bg }]}>
+                  <Ionicons name={st.icon} size={18} color={st.color} />
+                </View>
+                <View style={{ flex: 1 }}>
+                  <Text style={s.updateTitle} numberOfLines={1}>{u.title}</Text>
+                  {u.subtitle ? <Text style={s.updateSub} numberOfLines={1}>{u.subtitle}</Text> : null}
+                </View>
+                {u.isNew ? <View style={s.newBadge}><Text style={s.newText}>New</Text></View> : null}
+              </Pressable>
+            );
+          })
+        ) : (
+          <View style={s.empty}>
+            <Ionicons name="newspaper-outline" size={26} color={colors.muted} />
+            <Text style={s.emptyText}>No updates yet. New guidelines and announcements will appear here.</Text>
+          </View>
+        )}
       </ScrollView>
-      <ChatFab />
+      <ChatFab label="Ask BDR" />
     </Screen>
   );
 }
 
-const styles = StyleSheet.create({
-  container: {
-    padding: 16,
-    paddingBottom: 90,
-  },
-
-  profileCard: {
-    backgroundColor: '#ffffff',
-    borderRadius: 12,
-    padding: 20,
-    marginBottom: 20,
-    borderLeftWidth: 4,
-    borderLeftColor: colors.primary,
-    elevation: 2,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 5,
-  },
-
-  badge: {
-    fontSize: 11,
-    fontWeight: '700',
-    color: colors.primary,
-    letterSpacing: 0.5,
-    marginBottom: 4,
-  },
-
-  docName: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#111827',
-  },
-
-  docSpeciality: {
-    fontSize: 14,
-    color: '#4b5563',
-    marginTop: 2,
-    fontWeight: '500',
-  },
-
-  docHospital: {
-    fontSize: 13,
-    color: '#9ca3af',
-    marginTop: 4,
-  },
-
-  sectionTitle: {
-    fontSize: 17,
-    fontWeight: '700',
-    color: '#111827',
-    marginBottom: 12,
-  },
-
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    gap: 12,
-  },
-
-  card: {
-    width: '48%',
-    backgroundColor: '#ffffff',
-    padding: 16,
-    borderRadius: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: '#f3f4f6',
-    elevation: 1,
-  },
-
-  cardTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#111827',
-    marginTop: 8,
-  },
-
-  cardDesc: {
-    fontSize: 12,
-    color: '#6b7280',
-    textAlign: 'center',
-    marginTop: 2,
-  },
-
-  messageContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 24,
-  },
-
-  messageTitle: {
-    fontSize: 20,
-    fontWeight: '700',
-    color: '#111827',
-    marginTop: 16,
-    textAlign: 'center',
-  },
-
-  messageText: {
-    fontSize: 14,
-    color: '#6b7280',
-    textAlign: 'center',
-    marginTop: 10,
-    lineHeight: 21,
-  },
-
-  retryButton: {
-    backgroundColor: colors.primary,
-    paddingVertical: 12,
-    paddingHorizontal: 28,
-    borderRadius: 10,
-    marginTop: 20,
-  },
-
-  retryButtonText: {
-    color: '#ffffff',
-    fontSize: 15,
-    fontWeight: '700',
-  },
+const s = StyleSheet.create({
+  top: { height: 62, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: '#fff' },
+  logo: { width: 92, height: 40 },
+  topRight: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  bell: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  bellBadge: { position: 'absolute', top: 0, right: 0, minWidth: 18, height: 18, borderRadius: 9, backgroundColor: colors.danger, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 4, borderWidth: 2, borderColor: '#fff' },
+  bellBadgeText: { color: '#fff', fontSize: 9.5, fontWeight: '800' },
+  avatar: { width: 42, height: 42, borderRadius: 21, borderWidth: 2, borderColor: colors.primarySoft },
+  avatarFallback: { backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  avatarImg: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 },
+  avatarText: { color: '#fff', fontWeight: '900', fontSize: 17 },
+  content: { paddingHorizontal: 16, paddingBottom: 96, backgroundColor: '#fff', flexGrow: 1 },
+  hello: { fontSize: 21, fontWeight: '800', color: colors.text, marginTop: 6 },
+  meta: { fontSize: 13, color: colors.muted, marginTop: 4 },
+  banner: { flexDirection: 'row', borderRadius: 16, padding: 18, marginTop: 16, overflow: 'hidden', minHeight: 124 },
+  bannerTitle: { color: '#fff', fontSize: 16, fontWeight: '800' },
+  bannerText: { color: 'rgba(255,255,255,0.85)', fontSize: 12.5, marginTop: 5, lineHeight: 17, maxWidth: 190 },
+  bannerBtn: { flexDirection: 'row', alignItems: 'center', gap: 5, alignSelf: 'flex-start', backgroundColor: '#fff', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 18, marginTop: 12 },
+  bannerBtnText: { color: colors.primary, fontWeight: '800', fontSize: 12.5 },
+  bannerArt: { width: 96, alignItems: 'center', justifyContent: 'center' },
+  section: { fontSize: 16, fontWeight: '800', color: colors.text, marginTop: 22, marginBottom: 12 },
+  sectionRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 22, marginBottom: 12 },
+  seeAll: { color: colors.primary, fontWeight: '700', fontSize: 13 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 12 },
+  tile: { width: '48.3%', borderRadius: 14, paddingVertical: 16, alignItems: 'center', gap: 10 },
+  tileIcon: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  tileText: { fontSize: 13, fontWeight: '600', color: colors.text },
+  update: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 12, padding: 12, marginBottom: 10, borderLeftWidth: 3, borderWidth: 1, borderColor: '#EEF2F7', ...shadow },
+  updateIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
+  updateTitle: { fontSize: 13.5, fontWeight: '700', color: colors.text },
+  updateSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
+  newBadge: { backgroundColor: colors.danger, borderRadius: 10, paddingHorizontal: 8, paddingVertical: 2, alignSelf: 'flex-start' },
+  newText: { color: '#fff', fontSize: 10, fontWeight: '800' },
+  empty: { alignItems: 'center', padding: 20, gap: 8, backgroundColor: colors.bg, borderRadius: 12 },
+  emptyText: { color: colors.muted, fontSize: 12.5, textAlign: 'center' },
+  fail: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  failTitle: { fontSize: 18, fontWeight: '800', color: colors.text, marginTop: 14, textAlign: 'center' },
+  failText: { fontSize: 13.5, color: colors.muted, textAlign: 'center', marginTop: 8 },
+  retry: { backgroundColor: colors.primary, paddingVertical: 12, paddingHorizontal: 28, borderRadius: 10, marginTop: 18 },
+  retryText: { color: '#fff', fontWeight: '800' },
 });

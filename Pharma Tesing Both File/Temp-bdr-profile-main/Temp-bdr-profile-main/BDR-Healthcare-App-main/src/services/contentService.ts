@@ -40,13 +40,14 @@ export async function fetchMedicine(id: number): Promise<MedicineItem | null> {
 export type ProgramItem = {
   id: number; title: string; description: string; image: string | null; type: string;
   startDate: string | null; endDate: string | null; registrationOpen: boolean; zone: string; status: string;
+  audience: string;
 };
 
 // Visible statuses: current 'active' plus the approved canonical values (D3).
 const VISIBLE_PROGRAM = new Set(['active', 'published', 'ongoing']);
 
 async function zoneNames(ids: number[]): Promise<Record<number, string>> {
-  const unique = [...new Set(ids.filter((v) => Number.isFinite(v)))];
+  const unique = [...new Set(ids.filter((v) => Number.isFinite(v) && v > 0))]; // skip programs without a zone
   if (!unique.length) return {};
   const { data } = await supabase.from('zones').select('id, zone_name').in('id', unique);
   return Object.fromEntries((data || []).map((z: any) => [Number(z.id), z.zone_name]));
@@ -63,6 +64,7 @@ const mapProgram = (p: any, zones: Record<number, string>): ProgramItem => ({
   registrationOpen: p.registration_open !== false && VISIBLE_PROGRAM.has(lc(p.status)),
   zone: p.zone_id ? zones[Number(p.zone_id)] || '' : '',
   status: lc(p.status),
+  audience: lc(p.target_audience),
 });
 
 export async function fetchPrograms(): Promise<ProgramItem[]> {
@@ -71,6 +73,14 @@ export async function fetchPrograms(): Promise<ProgramItem[]> {
   const rows = (data || []).filter((p) => VISIBLE_PROGRAM.has(lc(p.status)));
   const zones = await zoneNames(rows.map((p) => Number(p.zone_id)));
   return rows.map((p) => mapProgram(p, zones));
+}
+
+// Programs the admin published for doctors (target audience doctors / both / all).
+const FOR_DOCTOR_PROGRAMS = new Set(['', 'doctors', 'doctor', 'hcp', 'both', 'all']);
+
+/** CMS Program list on the doctor app: visible programs whose audience includes doctors. */
+export async function fetchDoctorPrograms(): Promise<ProgramItem[]> {
+  return (await fetchPrograms()).filter((p) => FOR_DOCTOR_PROGRAMS.has(p.audience));
 }
 
 export async function fetchProgram(id: number): Promise<ProgramItem | null> {

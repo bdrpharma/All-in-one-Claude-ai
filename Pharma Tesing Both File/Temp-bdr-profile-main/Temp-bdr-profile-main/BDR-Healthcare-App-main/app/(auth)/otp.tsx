@@ -19,6 +19,7 @@ import Header from '@/src/components/Header';
 import CustomButton from '@/src/components/CustomButton';
 import { colors } from '@/src/constants/colors';
 import { useAuthContext } from '@/src/context/AuthContext';
+import { BackLink, DoctorBadge } from '@/src/components/doctor/AuthBits';
 import * as UserService from '@/src/services/userService';
 import * as DoctorService from '@/src/services/doctorService';
 export default function Otp() {
@@ -80,8 +81,9 @@ export default function Otp() {
           .toLowerCase();
         console.log('DOCTOR STATUS:', status);
         console.log('DOCTOR ID:', doctor.id);
-        if (status === 'pending') {
-          router.replace('/(auth)/pending-review');
+        if (status === 'pending' || status === 'under_review' || status === 'under review') {
+          // Pending doctors only ever see the Under Review screen.
+          router.replace({ pathname: '/(auth)/pending-review', params: { phone: String(phone) } });
           return;
         }
         if (
@@ -150,15 +152,29 @@ export default function Otp() {
   };
 
   const digits = otp.padEnd(6, ' ').split('').slice(0, 6);
+  const isDoctor = role === 'doctor';
   return (
     <Screen nav={false} bg="#fff">
-      <Header title="" />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.heading}>Verify OTP</Text>
-        <Text style={styles.title}>
-          Enter the 6 digit code sent to{'\n'}
-          <Text style={styles.phone}>+91 {phone || ''}</Text>
-        </Text>
+      {isDoctor ? <BackLink fallback="/(auth)/login" /> : <Header title="" />}
+      <ScrollView contentContainerStyle={[styles.content, isDoctor && styles.contentDoctor]} keyboardShouldPersistTaps="handled">
+        {isDoctor ? (
+          <>
+            <DoctorBadge />
+            <Text style={[styles.heading, styles.headingDoctor]}>Verify OTP</Text>
+            <Text style={styles.title}>
+              We have sent a 6-digit OTP to{'\n'}
+              <Text style={styles.phone}>+91 {phone || ''}</Text>
+            </Text>
+          </>
+        ) : (
+          <>
+            <Text style={styles.heading}>Verify OTP</Text>
+            <Text style={styles.title}>
+              Enter the 6 digit code sent to{'\n'}
+              <Text style={styles.phone}>+91 {phone || ''}</Text>
+            </Text>
+          </>
+        )}
 
         {/* Six boxes; one real input sits on top so typing, paste and SMS autofill all work. */}
         <Pressable style={styles.boxes} onPress={() => inputRef.current?.focus()}>
@@ -192,9 +208,10 @@ export default function Otp() {
         {error ? <Text style={styles.error}>{error}</Text> : null}
 
         <Text style={styles.resend}>
+          {isDoctor ? "Didn't receive OTP?  " : null}
           {seconds > 0 ? (
             <>
-              Resend OTP in <Text style={styles.timer}>00:{String(seconds).padStart(2, '0')}</Text>
+              {isDoctor ? 'Resend in ' : 'Resend OTP in '}<Text style={styles.timer}>00:{String(seconds).padStart(2, '0')}</Text>
             </>
           ) : (
             <Text style={styles.resendLink} onPress={() => setSeconds(30)}>
@@ -203,7 +220,13 @@ export default function Otp() {
           )}
         </Text>
 
-        <CustomButton title="Verify & Continue" onPress={handleVerify} loading={verifying} />
+        <CustomButton
+          title={isDoctor ? 'Verify OTP' : 'Verify & Continue'}
+          onPress={handleVerify}
+          loading={verifying}
+          style={isDoctor ? { minHeight: 54 } : undefined}
+          testID="otp-verify"
+        />
       </ScrollView>
     </Screen>
   );
@@ -211,6 +234,8 @@ export default function Otp() {
 
 const styles = StyleSheet.create({
   content: { padding: 22 },
+  contentDoctor: { paddingHorizontal: 24, paddingTop: 8 },
+  headingDoctor: { fontSize: 24, marginTop: 18 },
   heading: { fontSize: 22, fontWeight: '900', color: colors.text, textAlign: 'center' },
   title: { textAlign: 'center', color: colors.muted, lineHeight: 22, marginTop: 8, marginBottom: 28 },
   phone: { color: colors.text, fontWeight: '800' },

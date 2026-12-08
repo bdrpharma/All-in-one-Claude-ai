@@ -94,3 +94,50 @@ export const uploadDoctorCertificate = async (
     `doctor_${mobile}_${documentType}`
   );
 };
+
+// ---------------------------------------------------------------------------
+// Doctor documents picked with expo-document-picker (images or PDF).
+// Same buckets/folders as above; adds a real extension + content type and a size limit.
+
+export const MAX_DOC_BYTES = 5 * 1024 * 1024; // 5 MB
+
+export type PickedDoc = { uri: string; name: string; mimeType?: string | null; size?: number | null };
+
+const EXT: Record<string, string> = { 'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'application/pdf': 'pdf' };
+
+/** Upload one doctor document and return its storage URL (what the admin panel opens). */
+export async function uploadDoctorDocument(
+  mobile: string,
+  kind: 'profile' | 'qualification' | 'medical-council',
+  doc: PickedDoc
+): Promise<string> {
+  const response = await fetch(doc.uri);
+  if (!response.ok) throw new Error('Unable to read the selected file. Please choose it again.');
+  const blob = await response.blob();
+  if (blob.size === 0) throw new Error('The selected file is empty.');
+  if (blob.size > MAX_DOC_BYTES) throw new Error(`${doc.name} is larger than 5 MB.`);
+
+  const type = (doc.mimeType || blob.type || '').toLowerCase();
+  const ext = EXT[type] || (doc.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const isPhoto = kind === 'profile';
+  const bucket = isPhoto ? 'doctor-profiles' : 'doctor-certificates';
+  const path = `${isPhoto ? 'photos' : 'certificates'}/${Date.now()}_doctor_${mobile.replace(/\D/g, '')}_${kind}.${ext}`;
+
+  const { data, error } = await supabase.storage
+    .from(bucket)
+    .upload(path, blob, { contentType: type || 'application/octet-stream', upsert: false });
+  if (error) throw new Error(`Upload failed: ${error.message}`);
+
+  return supabase.storage.from(bucket).getPublicUrl(data.path).data.publicUrl;
+}
+
+/**
+ * The doctor buckets are private, so a saved ".../object/public/<bucket>/<path>" URL does not load.
+ * Turn it into a short-lived signed URL for display (null if it cannot be signed).
+ */
+export async function signedStorageUrl(savedUrl?: string | null, seconds = 3600): Promise<string | null> {
+  const m = String(savedUrl || '').match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/([^/]+)\/([^?]+)/);
+  if (!m) return null;
+  const { data, error } = await supabase.storage.from(m[1]).createSignedUrl(decodeURIComponent(m[2]), seconds);
+  return error ? null : data?.signedUrl ?? null;
+}

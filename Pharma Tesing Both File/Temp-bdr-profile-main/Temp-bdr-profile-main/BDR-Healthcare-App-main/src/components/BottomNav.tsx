@@ -13,13 +13,24 @@ export default function BottomNav() {
   const { role, doctorId } = useAuthContext();
   const isDoctor = role === 'doctor';
 
-  const items: Item[] = [
+  // Doctor app (reference screen 8): Home, Resources, Guidelines, Notifications, Profile.
+  const doctorItems: Item[] = [
+    { icon: 'home-outline', activeIcon: 'home', label: 'Home', path: '/(doctor)/home', match: ['/home'] },
+    { icon: 'document-text-outline', activeIcon: 'document-text', label: 'Resources', path: '/(doctor)/resources', match: ['/resources'] },
+    { icon: 'shield-checkmark-outline', activeIcon: 'shield-checkmark', label: 'Guidelines', path: '/(doctor)/guidelines', match: ['/guidelines'] },
+    { icon: 'notifications-outline', activeIcon: 'notifications', label: 'Notifications', path: '/(doctor)/notifications', match: ['/notifications'] },
+    { icon: 'person-circle-outline', activeIcon: 'person-circle', label: 'Profile', path: '/(doctor)/profile', match: ['/profile'] },
+  ];
+
+  const userItems: Item[] = [
     { icon: 'home-outline', activeIcon: 'home', label: 'Home', path: isDoctor ? '/(doctor)/home' : '/(user)/home', match: ['/home'] },
     { icon: 'medkit-outline', activeIcon: 'medkit', label: 'Medicines', path: '/(user)/medicines', match: ['/medicines', '/medicine-details'] },
     { icon: 'calendar-outline', activeIcon: 'calendar', label: 'Programs', path: '/(user)/programs', match: ['/programs', '/program-details', '/program-form'] },
     { icon: 'notifications-outline', activeIcon: 'notifications', label: 'Notifications', path: isDoctor ? '/(doctor)/notifications' : '/(user)/notifications', match: ['/notifications'] },
     { icon: 'person-outline', activeIcon: 'person', label: 'Profile', path: isDoctor ? '/(doctor)/profile' : '/(user)/profile', match: ['/profile'] },
   ];
+
+  const items = isDoctor ? doctorItems : userItems;
 
   const handleNavigation = (path: string) => {
     if (isDoctor) {

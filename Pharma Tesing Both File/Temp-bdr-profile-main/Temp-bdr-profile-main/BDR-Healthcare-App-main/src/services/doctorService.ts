@@ -37,6 +37,11 @@ export const registerDoctor = async (
   const existing = await getDoctorByMobile(payload.mobile);
 
   if (existing) {
+    // An approved account can never be overwritten (or sent back to pending) from the sign-up form.
+    const current = String(existing.status ?? '').trim().toLowerCase();
+    if (current === 'verified' || current === 'approved') {
+      throw new Error('This mobile number is already registered and approved. Please log in.');
+    }
     const { data, error } = await supabase
       .from('doctors')
       .update({

@@ -1,22 +1,23 @@
 import React from 'react';
-import { TouchableOpacity, StyleSheet } from 'react-native';
+import { TouchableOpacity, StyleSheet, Text } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { colors } from '@/src/constants/colors';
 
 /** Floating button that opens the AI assistant. Place it as the last child inside <Screen>. */
-export default function ChatFab() {
+export default function ChatFab({ label }: { label?: string } = {}) {
   const router = useRouter();
   return (
     <TouchableOpacity
-      style={s.fab}
+      style={[s.fab, !!label && s.pill]}
       activeOpacity={0.85}
       onPress={() => router.push('/support/chatbot')}
       accessibilityRole="button"
       accessibilityLabel="Open BDR Healthcare assistant"
       testID="chat-fab"
     >
-      <Ionicons name="chatbubble-ellipses" size={26} color="#ffffff" />
+      <Ionicons name="chatbubble-ellipses" size={label ? 20 : 26} color="#ffffff" />
+      {label ? <Text style={s.label}>{label}</Text> : null}
     </TouchableOpacity>
   );
 }
@@ -39,4 +40,7 @@ const s = StyleSheet.create({
     elevation: 6,
     zIndex: 20,
   },
+  // optional text label, e.g. "Ask BDR" on the doctor home
+  pill: { width: 'auto' as any, height: 48, borderRadius: 24, paddingHorizontal: 16, flexDirection: 'row', gap: 8 },
+  label: { color: '#fff', fontWeight: '800', fontSize: 14 },
 });
