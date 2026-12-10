@@ -176,6 +176,18 @@ export default function DoctorHomeScreen() {
           ))}
         </View>
 
+        {/* Request for Samples */}
+        <Pressable style={({ pressed }) => [s.samples, pressed && { opacity: 0.85 }]} onPress={() => go('/(doctor)/samples')} accessibilityRole="button" testID="quick-samples">
+          <View style={[s.tileIcon, { backgroundColor: colors.teal }]}>
+            <Ionicons name="flask-outline" size={20} color="#fff" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Text style={s.samplesTitle}>Request for Samples</Text>
+            <Text style={s.samplesSub}>Request and track medicine samples</Text>
+          </View>
+          <Ionicons name="chevron-forward" size={18} color={colors.teal} />
+        </Pressable>
+
         {/* Latest updates */}
         <View style={s.sectionRow}>
           <Text style={[s.section, { marginTop: 0, marginBottom: 0 }]}>Latest Updates</Text>
@@ -238,6 +250,9 @@ const s = StyleSheet.create({
   tile: { width: '48.3%', borderRadius: 14, paddingVertical: 16, alignItems: 'center', gap: 10 },
   tileIcon: { width: 38, height: 38, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   tileText: { fontSize: 13, fontWeight: '600', color: colors.text },
+  samples: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: 14, padding: 14, marginTop: 12, backgroundColor: colors.tealSoft },
+  samplesTitle: { fontSize: 14, fontWeight: '700', color: colors.text },
+  samplesSub: { fontSize: 12, color: colors.muted, marginTop: 2 },
   update: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: '#fff', borderRadius: 12, padding: 12, marginBottom: 10, borderLeftWidth: 3, borderWidth: 1, borderColor: '#EEF2F7', ...shadow },
   updateIcon: { width: 36, height: 36, borderRadius: 10, alignItems: 'center', justifyContent: 'center' },
   updateTitle: { fontSize: 13.5, fontWeight: '700', color: colors.text },
